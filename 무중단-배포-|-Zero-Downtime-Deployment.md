@@ -69,46 +69,46 @@
 >         - General > GitHub project > Project url : Github 리포지토리 주소
 >         - Triggers > GitHub hook trigger for GITScm polling
 >         - Pipeline > Script :
-```
-pipeline {
-    agent any
-
-    environment {
-        DEPLOY_SERVER = 'your.server.ip'
-        SSH_USER = 'your_ssh_user'
-        PROJECT_DIR = '/home/your_ssh_user/myapp'
-        REPO_URL = 'git@github.com:your_org/your_repo.git'
-    }
-
-    triggers {
-        githubPush()
-    }
-
-    stages {
-        stage('Clone & Build') {
-            steps {
-                git branch: 'main', url: "${REPO_URL}"
-                sh 'mvn clean package -DskipTests'
-            }
-        }
-
-        stage('Deploy to Server') {
-            steps {
-                sshagent(['your-ssh-credentials-id']) {
-                    sh """
-                    ssh ${SSH_USER}@${DEPLOY_SERVER} '
-                        cd ${PROJECT_DIR} &&
-                        git pull origin main &&
-                        mvn clean package -DskipTests &&
-                        ./deploy.sh
-                    '
-                    """
-                }
-            }
-        }
-    }
-}
-```
+> ```
+> pipeline {
+>     agent any
+> 
+>     environment {
+>         DEPLOY_SERVER = 'your.server.ip'
+>         SSH_USER = 'your_ssh_user'
+>         PROJECT_DIR = '/home/your_ssh_user/myapp'
+>         REPO_URL = 'git@github.com:your_org/your_repo.git'
+>     }
+> 
+>     triggers {
+>         githubPush()
+>     }
+> 
+>     stages {
+>         stage('Clone & Build') {
+>             steps {
+>                 git branch: 'main', url: "${REPO_URL}"
+>                 sh 'mvn clean package -DskipTests'
+>             }
+>         }
+> 
+>         stage('Deploy to Server') {
+>             steps {
+>                 sshagent(['your-ssh-credentials-id']) {
+>                     sh """
+>                     ssh ${SSH_USER}@${DEPLOY_SERVER} '
+>                         cd ${PROJECT_DIR} &&
+>                         git pull origin main &&
+>                         mvn clean package -DskipTests &&
+>                         ./deploy.sh
+>                     '
+>                     """
+>                 }
+>             }
+>         }
+>     }
+> }
+> ```
 
 
 
