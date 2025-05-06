@@ -2,7 +2,8 @@
 > 무중단 배포 환경을 구축한다.
 
 # 환경
-> - 스프링부트 웹서버 : kali linux (home)<br>
+> - 스프링부트 웹서버
+>     - OS : kali linux (home)
 >     - device : lg gram(2014)
 >     - cpu : intel pentium 3558u
 >     - ram : DDR3L 8 GB * 1
