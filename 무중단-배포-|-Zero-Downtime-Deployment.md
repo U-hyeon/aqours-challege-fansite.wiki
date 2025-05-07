@@ -9,6 +9,7 @@
 >     - ram : DDR3L 8 GB * 1
 >     - storage : M.2 SSD 128 GB
 > - CI/CD tool : jenkins
+> - 배포 전략 : Canary 배
 
 # Kali Linux
 > 구형 펜티엄 노트북을 사용했기 때문인지 Kali linux 설치부터 패키지 설치 과정이 매끄럽지 못하다.<br>
@@ -74,10 +75,13 @@
 >     agent any
 > 
 >     environment {
->         DEPLOY_SERVER = 'your.server.ip'
->         SSH_USER = 'your_ssh_user'
->         PROJECT_DIR = '/home/your_ssh_user/myapp'
->         REPO_URL = 'git@github.com:your_org/your_repo.git'
+>         GIT_REPO = 'git@github.com:youruser/yourrepo.git'
+>         DEPLOY_SERVER = 'user@your.server.ip'
+>         IMAGE_NAME = 'youruser/springboot-app'
+>         SHARED_VOLUME_PATH = '/data/shared'
+>         APP_NAME = 'springboot-app'
+>         CANARY_PORT = '8081'
+>         PROD_PORT = '8080'
 >     }
 > 
 >     triggers {
@@ -85,26 +89,93 @@
 >     }
 > 
 >     stages {
->         stage('Clone & Build') {
+>         stage('Checkout') {
 >             steps {
->                 git branch: 'main', url: "${REPO_URL}"
+>                 git branch: 'main', url: "${env.GIT_REPO}"
+>             }
+>         }
+> 
+>         stage('Build') {
+>             steps {
 >                 sh 'mvn clean package -DskipTests'
 >             }
 >         }
 > 
->         stage('Deploy to Server') {
+>         stage('Build & Push Docker Image') {
 >             steps {
->                 sshagent(['your-ssh-credentials-id']) {
+>                 script {
+>                     def version = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+>                     env.BUILD_TAG = version
+>                 }
+>                 sh """
+>                 docker build -t ${IMAGE_NAME}:${BUILD_TAG} .
+>                 docker tag ${IMAGE_NAME}:${BUILD_TAG} ${IMAGE_NAME}:canary
+>                 docker push ${IMAGE_NAME}:canary
+>                 """
+>             }
+>         }
+> 
+>         stage('Deploy Canary') {
+>             steps {
+>                 sshagent(['deploy-key']) {
 >                     sh """
->                     ssh ${SSH_USER}@${DEPLOY_SERVER} '
->                         cd ${PROJECT_DIR} &&
->                         git pull origin main &&
->                         mvn clean package -DskipTests &&
->                         ./deploy.sh
->                     '
+>                     ssh ${DEPLOY_SERVER} << EOF
+>                         docker stop ${APP_NAME}-canary || true
+>                         docker rm ${APP_NAME}-canary || true
+>                         docker pull ${IMAGE_NAME}:canary
+>                         docker run -d \\
+>                             --name ${APP_NAME}-canary \\
+>                             -p ${CANARY_PORT}:8080 \\
+>                             -v ${SHARED_VOLUME_PATH}:${SHARED_VOLUME_PATH} \\
+>                             -e SHARED_PATH=${SHARED_VOLUME_PATH} \\
+>                             ${IMAGE_NAME}:canary
+>                     EOF
 >                     """
 >                 }
 >             }
+>         }
+> 
+>         stage('Health Check') {
+>             steps {
+>                 sshagent(['deploy-key']) {
+>                     sh """
+>                     ssh ${DEPLOY_SERVER} << EOF
+>                         sleep 10
+>                         curl -f http://localhost:${CANARY_PORT}/actuator/health || exit 1
+>                     EOF
+>                     """
+>                 }
+>             }
+>         }
+> 
+>         stage('Manual Approval & Switch to Prod') {
+>             steps {
+>                 input message: "Canary passed. Switch traffic to production?"
+>                 sshagent(['deploy-key']) {
+>                     sh """
+>                     ssh ${DEPLOY_SERVER} << EOF
+>                         docker stop ${APP_NAME}-prod || true
+>                         docker rm ${APP_NAME}-prod || true
+>                         docker tag ${IMAGE_NAME}:canary ${IMAGE_NAME}:latest
+>                         docker run -d \\
+>                             --name ${APP_NAME}-prod \\
+>                             -p ${PROD_PORT}:8080 \\
+>                             -v ${SHARED_VOLUME_PATH}:${SHARED_VOLUME_PATH} \\
+>                             -e SHARED_PATH=${SHARED_VOLUME_PATH} \\
+>                             ${IMAGE_NAME}:latest
+>                     EOF
+>                     """
+>                 }
+>             }
+>         }
+>     }
+> 
+>     post {
+>         success {
+>             echo '✅ Deployment completed successfully.'
+>         }
+>         failure {
+>             echo '❌ Deployment failed.'
 >         }
 >     }
 > }
